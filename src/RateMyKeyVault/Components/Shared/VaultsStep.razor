@@ -1,0 +1,140 @@
+@inject KeyVaultFlowService Flows
+@inject NavigationManager Nav
+
+@if (State.Discovered is null)
+{
+    <div class="card empty"><p>No key vaults found yet. <a href="/key-vaults">Choose the subscriptions</a> first.</p></div>
+    return;
+}
+
+<div class="card">
+    <div class="card-head">
+        <h2 class="card-title">2 · Choose the key vaults to rate</h2>
+        <span class="muted small">
+            @Vaults.Count key vault@(Vaults.Count == 1 ? "" : "s") in @SubscriptionCount subscription@(SubscriptionCount == 1 ? "" : "s")
+            @if (Flows.State.DemoMode) { <span class="pill pill-demo sm">sample</span> }
+        </span>
+    </div>
+
+    @if (Vaults.Count == 0)
+    {
+        <div class="notice notice-info">
+            <Icon Name="info" Size="18" />
+            <div><b>No key vaults in the selected subscriptions.</b><div class="small">Go back and pick other subscriptions.</div></div>
+        </div>
+        <div class="actions"><a class="btn btn-primary" href="/key-vaults"><Icon Name="back" Size="16" /> Change subscriptions</a></div>
+    }
+    else
+    {
+        <div class="sub-list-head">
+            <span class="field-label">Key vaults</span>
+            <span class="sub-list-tools">
+                <button class="link" @onclick="SelectAll">Select all</button>
+                <button class="link" @onclick="ClearSelection">Clear</button>
+            </span>
+        </div>
+
+        @foreach (var group in Vaults.GroupBy(v => v.SubscriptionId).OrderBy(g => Flows.SubscriptionName(g.Key), StringComparer.OrdinalIgnoreCase))
+        {
+            <h4 class="group-head">@Flows.SubscriptionName(group.Key) <span class="count">@group.Count()</span></h4>
+            <ul class="sub-list vault-list">
+                @foreach (var v in group.OrderBy(v => v.Name, StringComparer.OrdinalIgnoreCase))
+                {
+                    var checked_ = State.SelectedVaultIds.Contains(v.Id);
+                    <li class="sub-row @(checked_ ? "checked" : "")">
+                        <label>
+                            <input type="checkbox" checked="@checked_" @onchange="() => Toggle(v.Id)" disabled="@_scanning" />
+                            <span class="sub-name"><Icon Name="vault" Size="15" Class="muted" /> @v.Name</span>
+                            <span class="mono sub-id">@v.ResourceGroup · @v.Location</span>
+                            <span class="chips vault-chips">
+                                <span class="chip">@v.SkuLabel</span>
+                                <span class="chip @(v.EnableRbacAuthorization ? "" : "warn")"><Icon Name="lock" Size="11" /> @v.AccessModelLabel</span>
+                                <span class="chip @(v.IsPublicOpen ? "warn" : "")"><Icon Name="globe" Size="11" /> @v.NetworkLabel</span>
+                            </span>
+                        </label>
+                    </li>
+                }
+            </ul>
+        }
+
+        @if (_scanning)
+        {
+            <div class="scan-progress">
+                <span class="spinner"></span>
+                <div>
+                    <b>Rating…</b>
+                    <div class="small muted">@_progress</div>
+                </div>
+            </div>
+        }
+        else
+        {
+            @if (State.ScanError is not null)
+            {
+                <div class="notice notice-error"><Icon Name="warn" Size="18" /><div><b>Rating failed.</b><div class="small">@State.ScanError</div></div></div>
+            }
+            <div class="actions">
+                <button class="btn btn-primary btn-lg" @onclick="ScanAsync" disabled="@(State.SelectedVaultIds.Count == 0)">
+                    <Icon Name="shield" Size="18" />
+                    Rate @State.SelectedVaultIds.Count key vault@(State.SelectedVaultIds.Count == 1 ? "" : "s")
+                </button>
+                @if (State.HasScan)
+                {
+                    <a class="btn btn-ghost" href="/key-vaults/grades">Back to grades <Icon Name="arrow" Size="16" /></a>
+                }
+                <a class="link small ml-auto" href="/key-vaults">Change subscriptions</a>
+            </div>
+            <p class="small muted mt">
+                Rating reads each vault's diagnostic settings and lists its secrets, keys and certificates (names, state and expiry dates only; values are never requested).
+                The signed-in identity needs <b>Key Vault Reader</b> on the vaults for that last part; vaults it cannot reach are rated on their configuration alone.
+            </p>
+        }
+    }
+</div>
+
+@code {
+    [Parameter] public EventCallback OnScanCompleted { get; set; }
+
+    private FlowState State => Flows.Flow;
+    private List<KeyVaultInfo> Vaults => State.Discovered ?? [];
+    private int SubscriptionCount => State.SelectedSubscriptionIds.Count > 0
+        ? State.SelectedSubscriptionIds.Count
+        : Vaults.Select(v => v.SubscriptionId).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+
+    private bool _scanning;
+    private string _progress = "";
+
+    private void Toggle(string id) { if (!State.SelectedVaultIds.Remove(id)) State.SelectedVaultIds.Add(id); }
+    private void SelectAll() { foreach (var v in Vaults) State.SelectedVaultIds.Add(v.Id); }
+    private void ClearSelection() => State.SelectedVaultIds.Clear();
+
+    private async Task ScanAsync()
+    {
+        if (State.SelectedVaultIds.Count == 0) return;
+        _scanning = true;
+        _progress = "Starting…";
+        State.ScanError = null;
+        StateHasChanged();
+
+        var progress = new Progress<string>(msg =>
+        {
+            _progress = msg;
+            _ = InvokeAsync(StateHasChanged);
+        });
+
+        try
+        {
+            await Flows.ScanAsync(progress);
+            await OnScanCompleted.InvokeAsync();
+            Nav.NavigateTo("/key-vaults/grades");
+        }
+        catch (Exception ex)
+        {
+            State.ScanError = ex.Message;
+        }
+        finally
+        {
+            _scanning = false;
+        }
+    }
+}

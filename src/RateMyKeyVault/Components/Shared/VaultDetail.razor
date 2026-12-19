@@ -1,0 +1,103 @@
+@* Full detail for one key vault: settings, access policies and every secret, key and certificate with its expiry state. *@
+<div class="policy-detail">
+    @if (ShowSettings)
+    {
+        <div class="detail-grid">
+            <div>
+                <h4>Settings</h4>
+                <dl class="kv">
+                    <dt>Vault URI</dt><dd class="mono">@(string.IsNullOrEmpty(Vault.VaultUri) ? "—" : Vault.VaultUri)</dd>
+                    <dt>SKU</dt><dd>@Vault.SkuLabel</dd>
+                    <dt>Resource group</dt><dd>@Vault.ResourceGroup</dd>
+                    <dt>Location</dt><dd>@Vault.Location</dd>
+                    <dt>Access model</dt><dd>@Vault.AccessModelLabel</dd>
+                    <dt>Public network access</dt><dd>@(Vault.IsPublicAccessDisabled ? "Disabled" : "Enabled")</dd>
+                    <dt>Firewall default action</dt><dd>@(string.IsNullOrEmpty(Vault.NetworkDefaultAction) ? "Allow (no rules)" : Vault.NetworkDefaultAction)</dd>
+                    @if (!string.IsNullOrEmpty(Vault.NetworkBypass)) { <dt>Bypass</dt><dd>@Vault.NetworkBypass</dd> }
+                    @if (Vault.IpRules.Count > 0) { <dt>IP rules</dt><dd class="mono">@string.Join(", ", Vault.IpRules)</dd> }
+                    @if (Vault.VirtualNetworkRuleCount > 0) { <dt>Virtual network rules</dt><dd>@Vault.VirtualNetworkRuleCount</dd> }
+                    <dt>Private endpoints</dt><dd>@(Vault.HasPrivateEndpoint ? string.Join(", ", Vault.PrivateEndpointNames) : "none")</dd>
+                    <dt>Soft delete</dt><dd>@(Vault.EnableSoftDelete switch { true => $"On — {Vault.SoftDeleteRetentionInDays ?? 90} days", false => "Off", null => "Unknown" })</dd>
+                    <dt>Purge protection</dt><dd>@(Vault.EnablePurgeProtection ? "On" : "Off")</dd>
+                    <dt>Platform access</dt><dd>@(Vault.PlatformFlagCount == 0 ? "none" : string.Join(", ", Vault.PlatformFlagNames))</dd>
+                    <dt>Audit log</dt><dd>@(Vault.AuditLogsEnabled switch { true => "Enabled", false => "Disabled", null => "Unknown" })@(Vault.LogDestinations.Count > 0 ? $" → {string.Join(" · ", Vault.LogDestinations)}" : "")</dd>
+                </dl>
+            </div>
+            <div>
+                <h4>Access policies <span class="count">@Vault.AccessPolicies.Count</span></h4>
+                @if (Vault.AccessPolicies.Count == 0)
+                {
+                    <p class="muted small">@(Vault.EnableRbacAuthorization ? "None — access is granted through Azure role assignments." : "No access policies defined; nobody can use this vault's contents.")</p>
+                }
+                else
+                {
+                    @if (Vault.EnableRbacAuthorization)
+                    {
+                        <p class="muted small">These policies are ignored while the vault uses Azure RBAC.</p>
+                    }
+                    <div class="table-wrap">
+                        <table class="table inner">
+                            <thead><tr><th>Principal</th><th>Keys</th><th>Secrets</th><th>Certificates</th><th></th></tr></thead>
+                            <tbody>
+                                @foreach (var p in Vault.AccessPolicies)
+                                {
+                                    <tr>
+                                        <td class="mono small">@p.Display</td>
+                                        <td class="small">@Perms(p.KeyPermissions)</td>
+                                        <td class="small">@Perms(p.SecretPermissions)</td>
+                                        <td class="small">@Perms(p.CertificatePermissions)</td>
+                                        <td>@if (p.IsBroad) { <span class="badge bad">over-permissive</span> }</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </div>
+        </div>
+    }
+
+    <h4 class="@(ShowSettings ? "mt" : "")">Secrets, keys &amp; certificates @if (Vault.Inventory is not null) { <span class="count">@Vault.Inventory.Total</span> }</h4>
+    @if (Vault.Inventory is null)
+    {
+        <InventoryErrorNotice Vault="Vault" />
+    }
+    else if (Vault.Inventory.Total == 0)
+    {
+        <p class="muted small">The vault is empty.</p>
+    }
+    else
+    {
+        <div class="table-wrap">
+            <table class="table inner">
+                <thead><tr><th>Type</th><th>Name</th><th>State</th><th>Expires</th><th>Status</th></tr></thead>
+                <tbody>
+                    @foreach (var i in Vault.Inventory.Items.Where(i => !i.Managed).OrderBy(i => i.Enabled ? 0 : 1).ThenBy(i => i.Expires ?? DateTimeOffset.MaxValue))
+                    {
+                        <tr>
+                            <td><Icon Name="@(i.Kind == VaultItemKind.Key ? "key" : i.Kind == VaultItemKind.Certificate ? "cert" : "lock")" Size="13" Class="muted" /> @i.KindLabel</td>
+                            <td class="mono">@i.Name</td>
+                            <td><span class="badge @(i.Enabled ? "ok" : "")">@(i.Enabled ? "Enabled" : "Disabled")</span></td>
+                            <td class="small">@(i.Expires?.ToString("yyyy-MM-dd") ?? "—")</td>
+                            <td>
+                                @if (!i.Enabled) { <span class="muted small">ignored</span> }
+                                else if (!i.Expires.HasValue) { <span class="badge warn">no expiry date</span> }
+                                else if (i.IsExpired(Now)) { <span class="badge bad">expired</span> }
+                                else if (i.ExpiresWithin(Now, KeyVaultRatingService.ExpiryWarningWindow)) { <span class="badge warn">expires in @((int)Math.Ceiling((i.Expires.Value - Now).TotalDays)) day(s)</span> }
+                                else { <span class="badge ok">ok</span> }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public KeyVaultInfo Vault { get; set; } = default!;
+    [Parameter] public DateTimeOffset Now { get; set; } = DateTimeOffset.UtcNow;
+    [Parameter] public bool ShowSettings { get; set; } = true;
+
+    private static string Perms(List<string> perms) => perms.Count == 0 ? "—" : string.Join(", ", perms);
+}

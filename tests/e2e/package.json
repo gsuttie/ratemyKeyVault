@@ -1,0 +1,12 @@
+{
+  "name": "ratemykeyvault-e2e",
+  "private": true,
+  "type": "module",
+  "description": "Headless-browser walkthrough of RateMyKeyVault in sample-data mode (scope, vault selection, grades, reports, fix script, reload, dark theme, mobile).",
+  "scripts": {
+    "test": "node walkthrough.mjs"
+  },
+  "devDependencies": {
+    "playwright": "^1.50.0"
+  }
+}

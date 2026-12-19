@@ -1,0 +1,42 @@
+@inject KeyVaultFlowService Flows
+@inject NavigationManager Nav
+
+<div class="flow-header">
+    <div>
+        <h1><Icon Name="vault" Size="26" /> Key Vaults</h1>
+        <p class="muted">Azure Key Vaults: permission model, network exposure, soft delete and purge protection, audit logging, and the expiry state of what they hold.</p>
+    </div>
+</div>
+
+<StepBar Current="@CurrentStep" HasDiscovery="@State.HasDiscovery" HasScan="@State.HasScan" />
+
+@switch (CurrentStep)
+{
+    case "vaults":
+        <VaultsStep OnScanCompleted="StateHasChanged" />
+        break;
+    case "grades":
+        <GradesStep />
+        break;
+    default:
+        <ScopeStep OnDiscoveryCompleted="StateHasChanged" />
+        break;
+}
+
+@code {
+    [Parameter] public string? Step { get; set; }
+
+    private FlowState State => Flows.Flow;
+
+    private string CurrentStep
+    {
+        get
+        {
+            var requested = (Step ?? "scope").ToLowerInvariant();
+            // Steps that need earlier results fall back when there are none (e.g. after a refresh).
+            if (requested == "grades" && !State.HasScan) requested = "vaults";
+            if (requested == "vaults" && !State.HasDiscovery) return "scope";
+            return requested is "vaults" or "grades" ? requested : "scope";
+        }
+    }
+}

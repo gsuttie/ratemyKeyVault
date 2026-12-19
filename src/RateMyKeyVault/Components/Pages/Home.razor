@@ -1,0 +1,72 @@
+@page "/"
+@inject KeyVaultFlowService Flows
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+
+<PageTitle>RateMyKeyVault</PageTitle>
+
+<section class="hero">
+    <h1>How safe are your Azure Key Vaults?</h1>
+    <p class="lead">
+        RateMyKeyVault finds the key vaults in your Azure subscriptions, lets you pick the ones to assess, grades each one from
+        <b>A</b> to <b>F</b> using a 100-point model weighted the way Microsoft's Key Vault best practices are, and tells you
+        exactly which change lifts the grade. Read-only, three steps, never touches a secret value.
+    </p>
+</section>
+
+<section class="flow-cards">
+    <a class="flow-card" href="/key-vaults">
+        <div class="flow-card-icon"><Icon Name="vault" Size="30" /></div>
+        <h2>Key Vaults</h2>
+        <p>Pick the subscriptions, pick the vaults, get a grade. Access model, network exposure, soft delete and purge protection, audit logging, and the expiry state of every secret, key and certificate.</p>
+        <span class="btn btn-primary">Rate Key Vaults <Icon Name="arrow" Size="16" /></span>
+    </a>
+</section>
+
+<section class="card">
+    <h2 class="card-title">How the grade is built</h2>
+    <p class="muted">100 points across six categories, mapped to a letter. Hard caps stop a good score hiding a critical gap.</p>
+    <div class="weights">
+        <div class="weight"><span class="weight-pts">25</span><span class="weight-name">Access control</span><span class="weight-desc">Azure RBAC 15 · least-privilege access policies 10</span></div>
+        <div class="weight"><span class="weight-pts">20</span><span class="weight-name">Network exposure</span><span class="weight-desc">Firewall deny / public access off 15 · private endpoint 5</span></div>
+        <div class="weight"><span class="weight-pts">20</span><span class="weight-name">Data protection</span><span class="weight-desc">Soft delete 8 · purge protection 12</span></div>
+        <div class="weight"><span class="weight-pts">15</span><span class="weight-name">Logging &amp; monitoring</span><span class="weight-desc">AuditEvent log on 10 · flowing to Log Analytics 5</span></div>
+        <div class="weight"><span class="weight-pts">15</span><span class="weight-name">Secret &amp; certificate hygiene</span><span class="weight-desc">Expiry dates set 8 · nothing expired 5 · nothing due in 30 days 2</span></div>
+        <div class="weight"><span class="weight-pts">5</span><span class="weight-name">Hardening extras</span><span class="weight-desc">Platform flags off 2 · 90-day retention 2 · Premium SKU 1</span></div>
+    </div>
+    <div class="legend-grid">
+        @foreach (var (g, label, desc) in KeyVaultRatingService.Legend)
+        {
+            <div class="legend-row" style="background:@(KeyVaultRatingService.ColorForGrade(g))1A;">
+                <GradeBadge Grade="@g" Small="true" />
+                <div><b style="color:@KeyVaultRatingService.ColorForGrade(g);">@label</b> <span class="muted">· @Band(g)</span><div class="small">@desc</div></div>
+            </div>
+        }
+    </div>
+    <p class="small muted caps">
+        <b>Caps:</b> open to all networks → at most C · soft delete off → at most C · purge protection off → at most B ·
+        audit logging off → at most B · expired secrets, keys or certificates still enabled → at most B.
+    </p>
+</section>
+
+<section class="card demo-strip">
+    <div>
+        <h2 class="card-title">No Azure access right now?</h2>
+        <p class="muted">Explore the flow with a realistic sample estate. Nothing is sent to Azure.</p>
+    </div>
+    <button class="btn btn-ghost" @onclick="TryDemo"><Icon Name="spark" Size="16" /> Try with sample data</button>
+</section>
+
+@code {
+    private static string Band(string grade) => grade switch
+    {
+        "A" => "90–100", "B" => "75–89", "C" => "60–74", "D" => "45–59", "E" => "30–44", _ => "0–29"
+    };
+
+    private async Task TryDemo()
+    {
+        Flows.EnterDemoMode();
+        try { await JS.InvokeVoidAsync("rmkv.setItem", "rmkv.demo", "1"); } catch { }
+        Nav.NavigateTo("/key-vaults");
+    }
+}

@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/RateMyKeyVault/RateMyKeyVault.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/RateMyKeyVault.Tests/RateMyKeyVault.Tests.csproj" />
+  </Folder>
+</Solution>

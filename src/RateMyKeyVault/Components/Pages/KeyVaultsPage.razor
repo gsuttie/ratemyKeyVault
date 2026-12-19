@@ -1,0 +1,9 @@
+@page "/key-vaults"
+@page "/key-vaults/{Step}"
+
+<PageTitle>Key Vaults · RateMyKeyVault</PageTitle>
+<KeyVaultFlow Step="@Step" />
+
+@code {
+    [Parameter] public string? Step { get; set; }
+}

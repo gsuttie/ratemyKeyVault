@@ -1,0 +1,337 @@
+@inject KeyVaultFlowService Flows
+@inject NavigationManager Nav
+
+@if (Scan is null)
+{
+    <div class="card empty"><p>No rating yet. <a href="/key-vaults">Choose a scope</a> first.</p></div>
+    return;
+}
+
+<div class="results-bar">
+    <span class="muted small">
+        Rated @Scan.Vaults.Count key vault@(Scan.Vaults.Count == 1 ? "" : "s") in @Scan.SubscriptionIds.Count subscription@(Scan.SubscriptionIds.Count == 1 ? "" : "s") · @Scan.CompletedAt.ToString("yyyy-MM-dd HH:mm")
+        @if (Flows.State.DemoMode) { <span class="pill pill-demo sm">sample</span> }
+    </span>
+    <span class="results-actions">
+        <a class="btn btn-ghost btn-sm" href="/key-vaults/vaults"><Icon Name="refresh" Size="14" /> Change vaults / re-rate</a>
+        <button class="btn btn-ghost btn-sm" @onclick="() => _report.Open(false)"><Icon Name="doc" Size="14" /> Summary report</button>
+        <button class="btn btn-ghost btn-sm" @onclick="() => _report.Open(true)"><Icon Name="doc" Size="14" /> Detailed report</button>
+    </span>
+</div>
+
+@foreach (var w in Scan.Warnings.Distinct())
+{
+    <div class="notice notice-warn"><Icon Name="warn" Size="16" /><span class="small">@w</span></div>
+}
+
+@if (Scan.Ratings.Count == 0)
+{
+    <div class="card empty">
+        <h2>No key vaults rated</h2>
+        <p class="muted">Nothing was selected. <a href="/key-vaults/vaults">Pick some vaults</a> to rate.</p>
+    </div>
+}
+else
+{
+    var worst = KeyVaultRatingService.Worst(Scan.Ratings)!;
+    var avg = (int)Math.Round(Scan.Ratings.Average(r => r.Score));
+    <section class="card overall">
+        <div class="overall-grade">
+            <GradeBadge Grade="@worst.Grade" Large="true" />
+            <div>
+                <div class="overall-label" style="color:@KeyVaultRatingService.ColorForGrade(worst.Grade);">@worst.GradeLabel.ToUpperInvariant()</div>
+                <div class="muted small">
+                    @if (Scan.Ratings.Count == 1)
+                    {
+                        <span>'@worst.TargetName' scores @worst.Score/100.</span>
+                    }
+                    else
+                    {
+                        <span>The weakest vault sets the grade ('@worst.TargetName', @worst.Score/100). Average @avg/100 across @Scan.Ratings.Count key vaults.</span>
+                    }
+                </div>
+                <button class="link small" @onclick="() => _showLegend = !_showLegend">@(_showLegend ? "Hide" : "Show") the A–F legend</button>
+            </div>
+        </div>
+        <div class="stat-tiles">
+            <div class="stat"><span class="stat-num">@Scan.Vaults.Count</span><span class="stat-lbl">Key vaults</span></div>
+            <div class="stat"><span class="stat-num @(PublicVaults > 0 ? "warn" : "ok")">@PublicVaults</span><span class="stat-lbl">Open to all networks</span></div>
+            <div class="stat"><span class="stat-num @(ExpiredItems > 0 ? "bad" : "ok")">@ExpiredItems</span><span class="stat-lbl">Expired items</span></div>
+            <div class="stat"><span class="stat-num @(HighFindings > 0 ? "bad" : "ok")">@HighFindings</span><span class="stat-lbl">High findings</span></div>
+        </div>
+        @if (_showLegend)
+        {
+            <div class="legend-grid mt">
+                @foreach (var (g, label, desc) in KeyVaultRatingService.Legend)
+                {
+                    <div class="legend-row" style="background:@(KeyVaultRatingService.ColorForGrade(g))1A;">
+                        <GradeBadge Grade="@g" Small="true" />
+                        <div><b style="color:@KeyVaultRatingService.ColorForGrade(g);">@label</b><div class="small">@desc</div></div>
+                    </div>
+                }
+            </div>
+        }
+    </section>
+
+    <section class="rating-list">
+        @foreach (var r in Scan.Ratings.OrderByDescending(r => r.Grade, StringComparer.Ordinal).ThenBy(r => r.Score).ThenBy(r => r.TargetName, StringComparer.OrdinalIgnoreCase))
+        {
+            var open = _expanded.Contains(r.TargetId);
+            var v = Vault(r.TargetId);
+            <article class="card rating @(open ? "open" : "")">
+                <button class="rating-row" @onclick="() => Toggle(r.TargetId)" aria-expanded="@open">
+                    <GradeBadge Grade="@r.Grade" />
+                    <span class="rating-name">
+                        <b>@r.TargetName</b>
+                        <span class="chips">
+                            @if (v is not null)
+                            {
+                                <span class="chip">@v.SkuLabel</span>
+                                <span class="chip @(v.EnableRbacAuthorization ? "" : "warn")">@v.AccessModelLabel</span>
+                                <span class="chip @(v.IsPublicOpen ? "warn" : "")">@v.NetworkLabel</span>
+                            }
+                            <span class="chip muted">@Flows.SubscriptionName(r.SubscriptionId)</span>
+                        </span>
+                    </span>
+                    <span class="rating-bar"><span style="width:@r.Score%;background:@KeyVaultRatingService.ColorForGrade(r.Grade);"></span></span>
+                    <span class="rating-score">@r.Score<span class="muted">/100</span></span>
+                    <Icon Name="@(open ? "down" : "chevron")" Size="18" Class="muted" />
+                </button>
+
+                @if (r.CapReason is not null)
+                {
+                    <div class="cap"><Icon Name="lock" Size="14" /> Grade capped: @r.CapReason</div>
+                }
+                @if (!open && r.Improvements.Count > 0)
+                {
+                    <div class="next-fix"><Icon Name="bolt" Size="14" /> Biggest win: @r.Improvements[0].Action <span class="pts">+@r.Improvements[0].PointsGained</span></div>
+                }
+
+                @if (open && v is not null)
+                {
+                    <div class="rating-detail">
+                        <div class="detail-grid">
+                            <div>
+                                <h4>Score breakdown</h4>
+                                <table class="cats">
+                                    @foreach (var c in r.Categories)
+                                    {
+                                        <tr>
+                                            <td class="cat-name">@c.Name</td>
+                                            <td class="cat-bar"><span><span style="width:@(c.Possible == 0 ? 0 : c.Earned * 100 / c.Possible)%;" class="@(c.Earned == c.Possible ? "full" : c.Earned == 0 ? "none" : "")"></span></span></td>
+                                            <td class="cat-score @(c.Earned == c.Possible ? "ok" : c.Earned == 0 ? "bad" : "")">@c.Earned<span class="muted">/@c.Possible</span></td>
+                                            <td class="cat-notes muted">@string.Join(" ", c.Details)</td>
+                                        </tr>
+                                    }
+                                </table>
+                            </div>
+                            <div>
+                                <h4>How to improve</h4>
+                                @if (r.Improvements.Count == 0)
+                                {
+                                    <p class="ok small"><Icon Name="check" Size="14" /> Nothing to improve — full marks.</p>
+                                }
+                                else
+                                {
+                                    <ol class="improvements">
+                                        @foreach (var imp in r.Improvements)
+                                        {
+                                            <li>
+                                                <span class="pts">+@imp.PointsGained</span>
+                                                <span>@imp.Action
+                                                    @if (KeyVaultRatingService.WorstGrade(imp.ResultingGrade, r.Grade) != imp.ResultingGrade)
+                                                    {
+                                                        <b style="color:@KeyVaultRatingService.ColorForGrade(imp.ResultingGrade);"> → grade @imp.ResultingGrade</b>
+                                                    }
+                                                </span>
+                                            </li>
+                                        }
+                                    </ol>
+                                    <div class="actions">
+                                        <button class="btn btn-sm" @onclick="() => _fix.Open(v)"><Icon Name="terminal" Size="14" /> Fix script</button>
+                                    </div>
+                                }
+                            </div>
+                        </div>
+
+                        <div class="detail-grid">
+                            <div>
+                                <h4>Configuration</h4>
+                                <dl class="kv">
+                                    <dt>Vault URI</dt><dd class="mono">@(string.IsNullOrEmpty(v.VaultUri) ? "—" : v.VaultUri)</dd>
+                                    <dt>Access model</dt><dd>@v.AccessModelLabel@(v.EnableRbacAuthorization ? "" : $" ({v.AccessPolicies.Count} polic{(v.AccessPolicies.Count == 1 ? "y" : "ies")})")</dd>
+                                    <dt>Network</dt><dd>@v.NetworkLabel@(v.HasFirewallDeny ? $" · {v.IpRules.Count} IP rule(s), {v.VirtualNetworkRuleCount} VNet rule(s)" : "")@(string.IsNullOrEmpty(v.NetworkBypass) ? "" : $" · bypass {v.NetworkBypass}")</dd>
+                                    <dt>Private endpoints</dt><dd>@(v.HasPrivateEndpoint ? string.Join(", ", v.PrivateEndpointNames) : "none")</dd>
+                                    <dt>Soft delete</dt><dd>@(v.EnableSoftDelete switch { true => $"on · {v.SoftDeleteRetentionInDays ?? 90} days", false => "off", null => "unknown" })</dd>
+                                    <dt>Purge protection</dt><dd>@(v.EnablePurgeProtection ? "on" : "off")</dd>
+                                    <dt>Platform access</dt><dd>@(v.PlatformFlagCount == 0 ? "none" : string.Join(", ", v.PlatformFlagNames))</dd>
+                                    <dt>Audit log</dt>
+                                    <dd>
+                                        @if (v.AuditLogsEnabled == true) { <span class="ok">enabled</span> <span class="muted">→ @(v.LogDestinations.Count > 0 ? string.Join(" · ", v.LogDestinations) : "destination unknown")</span> }
+                                        else if (v.AuditLogsEnabled == false) { <span class="bad">disabled</span> }
+                                        else { <span class="muted">unknown</span> }
+                                    </dd>
+                                </dl>
+                            </div>
+                            <div>
+                                <h4>Secrets, keys &amp; certificates</h4>
+                                @if (v.Inventory is null)
+                                {
+                                    <InventoryErrorNotice Vault="v" />
+                                }
+                                else
+                                {
+                                    var inv = v.Inventory;
+                                    var rated = inv.Rated;
+                                    var expired = rated.Where(i => i.IsExpired(Now)).ToList();
+                                    var soon = rated.Where(i => i.ExpiresWithin(Now, KeyVaultRatingService.ExpiryWarningWindow)).ToList();
+                                    var noExpiry = rated.Where(i => !i.Expires.HasValue).ToList();
+                                    <div class="stat-tiles">
+                                        <div class="stat"><span class="stat-num">@inv.Secrets.Count()</span><span class="stat-lbl">Secrets</span></div>
+                                        <div class="stat"><span class="stat-num">@inv.Keys.Count()</span><span class="stat-lbl">Keys</span></div>
+                                        <div class="stat"><span class="stat-num">@inv.Certificates.Count()</span><span class="stat-lbl">Certificates</span></div>
+                                        <div class="stat"><span class="stat-num @(expired.Count > 0 ? "bad" : "ok")">@expired.Count</span><span class="stat-lbl">Expired</span></div>
+                                    </div>
+                                    <ul class="surfaces mt">
+                                        <li class="@(noExpiry.Count == 0 ? "ok" : "bad")"><Icon Name="@(noExpiry.Count == 0 ? "check" : "x")" Size="14" /> <span>@(noExpiry.Count == 0 ? "Every enabled item has an expiry date." : $"{noExpiry.Count} item(s) without an expiry date.")</span></li>
+                                        <li class="@(expired.Count == 0 ? "ok" : "bad")"><Icon Name="@(expired.Count == 0 ? "check" : "x")" Size="14" /> <span>@(expired.Count == 0 ? "Nothing has expired." : $"{expired.Count} expired item(s) still enabled.")</span></li>
+                                        <li class="@(soon.Count == 0 ? "ok" : "bad")"><Icon Name="@(soon.Count == 0 ? "check" : "clock")" Size="14" /> <span>@(soon.Count == 0 ? $"Nothing expires within {KeyVaultRatingService.ExpiryWarningWindow.Days} days." : $"{soon.Count} item(s) expire within {KeyVaultRatingService.ExpiryWarningWindow.Days} days.")</span></li>
+                                        @if (inv.DisabledCount > 0) { <li><Icon Name="info" Size="14" Class="muted" /> <span class="muted">@inv.DisabledCount disabled item(s) ignored.</span></li> }
+                                    </ul>
+                                    <button class="link small" @onclick="() => ToggleVault(v.Id)">@(_expandedVaults.Contains(v.Id) ? "Hide" : "Show") the item list</button>
+                                }
+                            </div>
+                        </div>
+                        @if (_expandedVaults.Contains(v.Id))
+                        {
+                            <VaultDetail Vault="v" Now="Now" ShowSettings="false" />
+                        }
+                    </div>
+                }
+            </article>
+        }
+    </section>
+}
+
+<section class="card">
+    <div class="card-head">
+        <h2 class="card-title">Findings <span class="count">@Scan.Findings.Count</span></h2>
+        <span class="muted small">Report only — nothing is changed. Each finding comes with its fix.</span>
+    </div>
+    @if (Scan.Findings.Count == 0)
+    {
+        <p class="ok"><Icon Name="check" Size="16" /> No issues found — every vault is locked down, logging and free of expired items.</p>
+    }
+    else
+    {
+        @foreach (var group in Scan.Findings.GroupBy(f => f.Severity).OrderBy(g => KeyVaultFindingsBuilder.SeverityOrder(g.Key)))
+        {
+            <h4 class="sev-head"><span class="sev @group.Key.ToLowerInvariant()">@group.Key</span> <span class="muted">@SeverityHeading(group.Key) · @group.Count()</span></h4>
+            <ul class="findings">
+                @foreach (var f in group)
+                {
+                    var key = f.ResourceId + "|" + f.Category + "|" + f.Message;
+                    var openFix = _openFixes.Contains(key);
+                    <li>
+                        <div class="finding-main">
+                            <span class="finding-cat">@f.Category</span>
+                            <span class="finding-msg">@f.Message</span>
+                            <span class="muted small">@Flows.SubscriptionName(f.SubscriptionId)</span>
+                        </div>
+                        <button class="link small" @onclick="() => ToggleFix(key)">@(openFix ? "Hide fix" : "How to fix")</button>
+                        @if (openFix)
+                        {
+                            <div class="fix"><Icon Name="bolt" Size="14" /> @f.Fix</div>
+                        }
+                    </li>
+                }
+            </ul>
+        }
+    }
+</section>
+
+<section class="card">
+    <div class="card-head">
+        <h2 class="card-title">Key vaults <span class="count">@Scan.Vaults.Count</span></h2>
+        <span class="muted small">Click a vault for its settings, access policies and every secret, key and certificate with its expiry.</span>
+    </div>
+    @if (Scan.Vaults.Count == 0)
+    {
+        <p class="muted">No key vaults in scope.</p>
+    }
+    else
+    {
+        <div class="table-wrap">
+            <table class="table policies">
+                <thead>
+                    <tr><th></th><th>Vault</th><th>Access</th><th>Network</th><th>Soft delete / purge</th><th>Audit log</th><th class="num">Items</th><th class="num">Expired</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var v in Scan.Vaults.OrderBy(v => v.Name, StringComparer.OrdinalIgnoreCase))
+                    {
+                        var open = _expandedPolicies.Contains(v.Id);
+                        var expired = v.Inventory?.Rated.Count(i => i.IsExpired(Now));
+                        <tr class="policy-row @(open ? "open" : "")" @onclick="() => TogglePolicy(v.Id)">
+                            <td><Icon Name="@(open ? "down" : "chevron")" Size="16" Class="muted" /></td>
+                            <td><b>@v.Name</b><div class="muted small">@Flows.SubscriptionName(v.SubscriptionId) · @v.ResourceGroup</div></td>
+                            <td>@(v.EnableRbacAuthorization ? Badge("Azure RBAC", "ok") : Badge($"Access policies ({v.AccessPolicies.Count})", v.AccessPolicies.Any(p => p.IsBroad) ? "bad" : "warn"))</td>
+                            <td>@(v.IsPublicAccessDisabled ? Badge("Disabled", "ok") : v.HasFirewallDeny ? Badge("Firewall", "ok") : Badge("Public", "bad"))@(v.HasPrivateEndpoint ? Badge("Private endpoint", "info") : null)</td>
+                            <td>@(v.EnableSoftDelete == true ? Badge($"Soft delete {v.SoftDeleteRetentionInDays ?? 90}d", "ok") : v.EnableSoftDelete == false ? Badge("No soft delete", "bad") : Badge("Soft delete ?", ""))@(v.EnablePurgeProtection ? Badge("Purge protection", "ok") : Badge("No purge protection", "warn"))</td>
+                            <td>@(v.AuditLogsEnabled == true ? Badge("Enabled", "ok") : v.AuditLogsEnabled == false ? Badge("Disabled", "bad") : Badge("Unknown", ""))</td>
+                            <td class="num">@(v.Inventory is null ? "—" : v.Inventory.Total.ToString())</td>
+                            <td class="num @(expired > 0 ? "bad" : "")">@(expired?.ToString() ?? "—")</td>
+                        </tr>
+                        @if (open)
+                        {
+                            <tr class="policy-detail-row"><td colspan="8"><VaultDetail Vault="v" Now="Now" /></td></tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</section>
+
+<ReportModal @ref="_report" />
+<FixScriptModal @ref="_fix" />
+
+@code {
+    private ReportModal _report = default!;
+    private FixScriptModal _fix = default!;
+    private bool _showLegend;
+    private readonly HashSet<string> _expanded = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _expandedVaults = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _expandedPolicies = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _openFixes = new(StringComparer.OrdinalIgnoreCase);
+    private readonly DateTimeOffset Now = DateTimeOffset.UtcNow;
+
+    private KeyVaultScanResult? Scan => Flows.Flow.Scan;
+
+    private int PublicVaults => Scan?.Vaults.Count(v => v.IsPublicOpen) ?? 0;
+    private int ExpiredItems => Scan?.Vaults.Sum(v => v.Inventory?.Rated.Count(i => i.IsExpired(Now)) ?? 0) ?? 0;
+    private int HighFindings => Scan?.Findings.Count(f => f.Severity == "High") ?? 0;
+
+    protected override void OnInitialized()
+    {
+        // Open the weakest vault by default so the first thing on screen is what to fix.
+        if (Scan is { Ratings.Count: > 0 } && _expanded.Count == 0)
+            _expanded.Add(KeyVaultRatingService.Worst(Scan.Ratings)!.TargetId);
+    }
+
+    private void Toggle(string id) { if (!_expanded.Remove(id)) _expanded.Add(id); }
+    private void ToggleVault(string id) { if (!_expandedVaults.Remove(id)) _expandedVaults.Add(id); }
+    private void TogglePolicy(string id) { if (!_expandedPolicies.Remove(id)) _expandedPolicies.Add(id); }
+    private void ToggleFix(string key) { if (!_openFixes.Remove(key)) _openFixes.Add(key); }
+
+    private KeyVaultInfo? Vault(string id) => Scan?.Vaults.FirstOrDefault(v => v.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
+
+    private static string SeverityHeading(string severity) => severity switch
+    {
+        "High" => "Fix first", "Medium" => "Fix soon", _ => "Worth reviewing"
+    };
+
+    private static RenderFragment Badge(string text, string cls) => __builder =>
+    {
+        <span class="badge @cls">@text</span>
+    };
+}

@@ -1,0 +1,14 @@
+@* Explains why a vault's secrets, keys and certificates could not be listed, and what to do about it. *@
+<div class="notice notice-warn inventory-error">
+    <Icon Name="warn" Size="18" />
+    <div>
+        <b>Not assessed — @InventoryErrorHelp.Title(Vault.InventoryErrorKind).</b>
+        <div class="small"><b>Error:</b> @(Vault.InventoryError ?? "unknown reason").</div>
+        <div class="small mt"><b>What it means:</b> @InventoryErrorHelp.WhatItMeans(Vault.InventoryErrorKind)</div>
+        <div class="small mt"><b>How to fix:</b> @InventoryErrorHelp.HowToFix(Vault.InventoryErrorKind)</div>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public KeyVaultInfo Vault { get; set; } = default!;
+}
