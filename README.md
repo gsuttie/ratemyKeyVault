@@ -101,3 +101,11 @@ cd tests/e2e; npm install; npx playwright install chromium; npm test
 ```
 
 Set `PW_EXE` to a Chromium executable to use an existing browser instead of the one Playwright downloads.
+
+## 🎥 Watch on YouTube
+
+[![Owner on Azure but can't read blobs? Here's why | Azure Greg #Shorts](https://img.youtube.com/vi/kntFIKgbqww/hqdefault.jpg)](https://www.youtube.com/shorts/kntFIKgbqww)
+
+This Short covers control plane vs data plane RBAC on Azure, which also applies to Key Vault RBAC when you grant access for this tool.
+
+[![Subscribe on YouTube](https://img.shields.io/badge/YouTube-Subscribe-red?logo=youtube)](https://www.youtube.com/@GregorSuttie?sub_confirmation=1) New Azure and GitHub videos every week.
